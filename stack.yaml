@@ -1,0 +1,12 @@
+resolver: lts-22.43
+# GHC 9.6.6 — latest LTS as of early 2026
+
+packages:
+  - .
+
+# No extra-deps needed: all packages are in LTS-22.x
+extra-deps: []
+
+# Equivalent of -j4 for faster parallel builds
+ghc-options:
+  "$locals": -O2

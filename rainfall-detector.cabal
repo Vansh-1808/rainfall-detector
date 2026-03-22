@@ -1,0 +1,46 @@
+cabal-version:      3.0
+name:               rainfall-detector
+version:            0.1.0.0
+synopsis:           High-Fidelity Computational Detection of Extreme Rainfall Events
+description:
+  A Haskell-powered analytical dashboard demonstrating strong typing (ADTs/newtypes),
+  folds (foldl', foldMap), and explicit recursion for processing IMD and NOAA GHCN
+  rainfall datasets and detecting extreme events above the 99th-percentile threshold.
+author:             Capstone Student
+maintainer:         student@university.edu
+category:           Science, Web
+build-type:         Simple
+license:            MIT
+
+common warnings
+  ghc-options: -Wall -Wno-unused-top-binds
+
+library
+  import:           warnings
+  exposed-modules:
+    Types
+    Analytics
+  hs-source-dirs:   src
+  default-language: Haskell2010
+  ghc-options:      -O2
+  build-depends:
+      base          >= 4.14 && < 5
+    , aeson         >= 2.0  && < 3
+    , text          >= 1.2  && < 3
+    , containers    >= 0.6  && < 1
+
+executable rainfall-detector
+  import:           warnings
+  main-is:          Main.hs
+  hs-source-dirs:   app
+  default-language: Haskell2010
+  ghc-options:      -O2 -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      base                  >= 4.14 && < 5
+    , rainfall-detector
+    , aeson                 >= 2.0  && < 3
+    , text                  >= 1.2  && < 3
+    , bytestring            >= 0.10 && < 1
+    , wai                   >= 3.2  && < 4
+    , warp                  >= 3.3  && < 4
+    , http-types            >= 0.12 && < 1

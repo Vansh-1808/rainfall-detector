@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Extreme Rainfall Detection | Haskell Analytics Platform</title>
+  <meta name="description" content="High-fidelity computational dashboard for detecting extreme rainfall events using IMD and NOAA GHCN data, powered by a Haskell backend." />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+          colors: {
+            navy:  { 950: '#040d1a', 900: '#0a1628', 800: '#0f2040', 700: '#152a55' },
+            cyan:  { glow: '#00e5ff' },
+            blue:  { glow: '#3b82f6' },
+            violet:{ glow: '#7c3aed' },
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --bg-base:     #040d1a;
+      --bg-card:     rgba(15, 32, 64, 0.65);
+      --border-glow: rgba(0, 229, 255, 0.25);
+      --cyan:        #00e5ff;
+      --blue:        #3b82f6;
+      --violet:      #7c3aed;
+      --green:       #10b981;
+      --amber:       #f59e0b;
+      --red:         #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      background-color: var(--bg-base);
+      font-family: 'Inter', sans-serif;
+      color: #e2e8f0;
+      min-height: 100vh;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(0, 229, 255, 0.08), transparent),
+        radial-gradient(ellipse 60% 40% at 80% 80%,  rgba(124, 58, 237, 0.06), transparent);
+    }
+
+    /* ---- Glass Card ---- */
+    .glass-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-glow);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 16px;
+      transition: box-shadow 0.3s ease, transform 0.3s ease;
+    }
+    .glass-card:hover {
+      box-shadow: 0 0 28px rgba(0, 229, 255, 0.15);
+      transform: translateY(-2px);
+    }
+
+    /* ---- Glowing Text ---- */
+    .glow-cyan  { text-shadow: 0 0 20px rgba(0, 229, 255, 0.7); color: var(--cyan); }
+    .glow-blue  { text-shadow: 0 0 20px rgba(59, 130, 246, 0.7); color: var(--blue); }
+    .glow-violet{ text-shadow: 0 0 20px rgba(124, 58, 237, 0.7); color: var(--violet); }
+
+    /* ---- Neon Borders ---- */
+    .border-cyan-glow  { box-shadow: 0 0 0 1px rgba(0,229,255,0.4), 0 0 20px rgba(0,229,255,0.1); }
+    .border-blue-glow  { box-shadow: 0 0 0 1px rgba(59,130,246,0.4), 0 0 20px rgba(59,130,246,0.1); }
+    .border-violet-glow{ box-shadow: 0 0 0 1px rgba(124,58,237,0.4), 0 0 20px rgba(124,58,237,0.1); }
+    .border-green-glow { box-shadow: 0 0 0 1px rgba(16,185,129,0.4), 0 0 20px rgba(16,185,129,0.1); }
+
+    /* ---- Stat Number ---- */
+    .stat-number {
+      font-size: 2.4rem;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.03em;
+    }
+
+    /* ---- Severity Badges ---- */
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .badge-exceptional { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
+    .badge-veryheavy   { background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
+    .badge-heavy       { background: rgba(59,130,246,0.15); color: #60a5fa; border: 1px solid rgba(59,130,246,0.4); }
+    .badge-normal      { background: rgba(16,185,129,0.15); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+
+    /* ---- Scrollbar ---- */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #040d1a; }
+    ::-webkit-scrollbar-thumb { background: rgba(0,229,255,0.3); border-radius: 3px; }
+
+    /* ---- Table Rows ---- */
+    .event-row { border-bottom: 1px solid rgba(0,229,255,0.07); transition: background 0.2s; }
+    .event-row:hover { background: rgba(0,229,255,0.05); }
+
+    /* ---- Pulse Animation ---- */
+    @keyframes pulse-glow {
+      0%, 100% { opacity:1; }
+      50% { opacity:0.4; }
+    }
+    .status-dot { animation: pulse-glow 2s ease-in-out infinite; }
+
+    /* ---- Chart container ---- */
+    .chart-wrapper { position: relative; height: 300px; }
+
+    /* ---- Loader ---- */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loader { animation: spin 1s linear infinite; }
+
+    /* ---- Source Tag ---- */
+    .source-imd  { color: var(--cyan); }
+    .source-ghcn { color: var(--violet); }
+  </style>
+</head>
+
+<body class="p-4 md:p-6 lg:p-8">
+
+  <!-- ====================================================================
+       HEADER
+       ==================================================================== -->
+  <header class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
+    <div>
+      <div class="flex items-center gap-3 mb-1">
+        <!-- Status indicator -->
+        <span class="flex items-center gap-2 text-xs font-mono bg-green-900/30 border border-green-500/30 text-green-400 px-3 py-1 rounded-full">
+          <span class="w-2 h-2 rounded-full bg-green-400 status-dot"></span>
+          HASKELL BACKEND LIVE
+        </span>
+        <span class="text-xs font-mono text-slate-500" id="ts-badge">—</span>
+      </div>
+      <h1 class="text-2xl md:text-3xl font-black tracking-tight glow-cyan">
+        High-Fidelity Computational Detection
+      </h1>
+      <p class="text-slate-400 text-sm mt-1 font-medium">
+        of Extreme Rainfall Events &mdash; IMD &amp; NOAA GHCN Unified Dashboard
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <div class="glass-card border-cyan-glow px-4 py-2 text-xs font-mono text-cyan-300">
+        <span class="text-slate-500">THRESHOLD (99th %ile)</span><br/>
+        <span class="text-lg font-bold glow-cyan" id="hdr-threshold">—</span>
+        <span class="text-slate-400 ml-1">mm/day</span>
+      </div>
+      <div class="glass-card border-violet-glow px-4 py-2 text-xs font-mono text-violet-300">
+        <span class="text-slate-500">MEAN RAINFALL</span><br/>
+        <span class="text-lg font-bold glow-violet" id="hdr-mean">—</span>
+        <span class="text-slate-400 ml-1">mm/day</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================
+       STAT CARDS
+       ==================================================================== -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+
+    <!-- Max Rainfall -->
+    <div class="glass-card border-cyan-glow p-5">
+      <div class="flex items-start justify-between mb-3">
+        <p class="text-xs font-semibold text-slate-400 uppercase tracking-widest">Max Rainfall</p>
+        <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/>
+        </svg>
+      </div>
+      <p class="stat-number glow-cyan" id="card-max">—</p>
+      <p class="text-xs text-slate-500 mt-1 font-mono">mm / single day</p>
+    </div>
+
+    <!-- Active Stations -->
+    <div class="glass-card border-blue-glow p-5">
+      <div class="flex items-start justify-between mb-3">
+        <p class="text-xs font-semibold text-slate-400 uppercase tracking-widest">Active Stations</p>
+        <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+        </svg>
+      </div>
+      <p class="stat-number glow-blue" id="card-stations">—</p>
+      <p class="text-xs text-slate-500 mt-1 font-mono">IMD + NOAA GHCN</p>
+    </div>
+
+    <!-- Extreme Events -->
+    <div class="glass-card border-violet-glow p-5">
+      <div class="flex items-start justify-between mb-3">
+        <p class="text-xs font-semibold text-slate-400 uppercase tracking-widest">Extreme Events</p>
+        <svg class="w-5 h-5 text-violet-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+        </svg>
+      </div>
+      <p class="stat-number glow-violet" id="card-events">—</p>
+      <p class="text-xs text-slate-500 mt-1 font-mono">above 99th percentile</p>
+    </div>
+
+    <!-- Data Anomalies -->
+    <div class="glass-card border-green-glow p-5">
+      <div class="flex items-start justify-between mb-3">
+        <p class="text-xs font-semibold text-slate-400 uppercase tracking-widest">Data Anomalies</p>
+        <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      <p class="stat-number" style="color:var(--green);text-shadow:0 0 20px rgba(16,185,129,0.7)" id="card-anomalies">—</p>
+      <p class="text-xs text-slate-500 mt-1 font-mono">QC-flagged records</p>
+    </div>
+
+  </section>
+
+  <!-- ====================================================================
+       CHART + STATIONS (two-column on large screens)
+       ==================================================================== -->
+  <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+
+    <!-- Rainfall Chart (takes 2/3 width) -->
+    <div class="glass-card border-cyan-glow p-6 xl:col-span-2">
+      <div class="flex items-center justify-between mb-5">
+        <div>
+          <h2 class="text-base font-bold text-white">Rainfall Time-Series</h2>
+          <p class="text-xs text-slate-500 mt-0.5 font-mono">Mumbai (Santacruz) · IMD Daily Observations</p>
+        </div>
+        <div class="flex items-center gap-3 text-xs font-mono">
+          <span class="flex items-center gap-1.5"><span class="w-3 h-1 rounded bg-cyan-400 inline-block"></span>Observed</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-1 rounded bg-red-400 inline-block border-dashed border border-red-400"></span>99th %ile</span>
+        </div>
+      </div>
+      <div class="chart-wrapper">
+        <canvas id="rainfallChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Station List (takes 1/3 width) -->
+    <div class="glass-card border-blue-glow p-6 flex flex-col">
+      <h2 class="text-base font-bold text-white mb-4">Monitoring Stations</h2>
+      <div class="flex-1 overflow-y-auto space-y-2" id="station-list">
+        <div class="flex items-center gap-2 text-slate-500 text-sm">
+          <svg class="w-4 h-4 loader" fill="none" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" class="opacity-25"/>
+            <path fill="currentColor" class="opacity-75" d="M4 12a8 8 0 018-8v8H4z"/>
+          </svg>
+          Loading stations…
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ====================================================================
+       EXTREME EVENTS TABLE
+       ==================================================================== -->
+  <div class="glass-card border-violet-glow p-6">
+    <div class="flex items-center justify-between mb-5">
+      <div>
+        <h2 class="text-base font-bold text-white">Extreme Event Feed</h2>
+        <p class="text-xs text-slate-500 mt-0.5">Records exceeding the 99th-percentile threshold — sorted by severity</p>
+      </div>
+      <span class="text-xs font-mono text-violet-300 bg-violet-900/30 border border-violet-500/30 px-3 py-1 rounded-full"
+            id="event-count-badge">detecting…</span>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-white/10">
+            <th class="text-left text-xs text-slate-500 uppercase tracking-widest pb-3 font-semibold pr-4">Date</th>
+            <th class="text-left text-xs text-slate-500 uppercase tracking-widest pb-3 font-semibold pr-4">Station</th>
+            <th class="text-left text-xs text-slate-500 uppercase tracking-widest pb-3 font-semibold pr-4">Source</th>
+            <th class="text-right text-xs text-slate-500 uppercase tracking-widest pb-3 font-semibold pr-4">Precip (mm)</th>
+            <th class="text-right text-xs text-slate-500 uppercase tracking-widest pb-3 font-semibold pr-4">Threshold (mm)</th>
+            <th class="text-left text-xs text-slate-500 uppercase tracking-widest pb-3 font-semibold">Severity</th>
+          </tr>
+        </thead>
+        <tbody id="events-tbody">
+          <tr>
+            <td colspan="6" class="py-8 text-center text-slate-500 text-sm">
+              <svg class="w-5 h-5 loader inline-block mr-2" fill="none" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" class="opacity-25"/>
+                <path fill="currentColor" class="opacity-75" d="M4 12a8 8 0 018-8v8H4z"/>
+              </svg>
+              Running Haskell analytics pipeline…
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       FOOTER
+       ==================================================================== -->
+  <footer class="mt-8 flex flex-col md:flex-row items-center justify-between gap-2 text-xs text-slate-600 font-mono">
+    <span>Powered by Haskell (GHC 9.6) · Warp · Aeson · Chart.js</span>
+    <span>IMD Classification: Heavy ≥64.5 mm · VeryHeavy ≥115.6 mm · Exceptional = 99th %ile</span>
+    <span id="footer-records">— records processed</span>
+  </footer>
+
+  <!-- ====================================================================
+       JAVASCRIPT: Fetch from Haskell API & render
+       ==================================================================== -->
+  <script>
+    const API = '';  // Same origin — Haskell server serves both HTML and API
+
+    // ---- Severity badge helper ----
+    function severityBadge(s) {
+      const map = {
+        Exceptional: 'badge-exceptional',
+        VeryHeavy:   'badge-veryheavy',
+        Heavy:       'badge-heavy',
+        Normal:      'badge-normal',
+      };
+      return `<span class="badge ${map[s] || 'badge-normal'}">${s}</span>`;
+    }
+
+    // ---- Source tag helper ----
+    function sourceTag(src) {
+      return src === 'IMD'
+        ? `<span class="source-imd font-semibold">IMD</span>`
+        : `<span class="source-ghcn font-semibold">GHCN</span>`;
+    }
+
+    // ---- Timestamp badge ----
+    document.getElementById('ts-badge').textContent =
+      new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
+
+    // ----------------------------------------------------------------
+    // Fetch /api/summary → populate stat cards + chart
+    // ----------------------------------------------------------------
+    fetch(`${API}/api/summary`)
+      .then(r => r.json())
+      .then(d => {
+        document.getElementById('card-max').textContent       = d.maxRainfall_mm?.toFixed(1) ?? '—';
+        document.getElementById('card-stations').textContent  = d.activeStations ?? '—';
+        document.getElementById('card-events').textContent    = d.extremeEvents ?? '—';
+        document.getElementById('card-anomalies').textContent = d.dataAnomalies ?? '—';
+        document.getElementById('hdr-threshold').textContent  = d.threshold99_mm?.toFixed(1) ?? '—';
+        document.getElementById('hdr-mean').textContent       = d.meanRainfall_mm?.toFixed(1) ?? '—';
+        document.getElementById('footer-records').textContent = `${d.totalRecords?.toLocaleString()} records processed`;
+
+        // ---- Chart.js render ----
+        const ctx = document.getElementById('rainfallChart').getContext('2d');
+        const threshold = d.threshold99_mm || 0;
+        const labels    = d.chartLabels || [];
+        const data      = d.chartData   || [];
+
+        new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label:           'Precipitation (mm)',
+                data,
+                fill:            true,
+                borderColor:     '#00e5ff',
+                borderWidth:     2,
+                backgroundColor: (ctx2) => {
+                  const g = ctx2.chart.ctx.createLinearGradient(0, 0, 0, 300);
+                  g.addColorStop(0,   'rgba(0,229,255,0.35)');
+                  g.addColorStop(1,   'rgba(0,229,255,0.01)');
+                  return g;
+                },
+                pointBackgroundColor: data.map(v => v >= threshold ? '#ef4444' : '#00e5ff'),
+                pointRadius:          data.map(v => v >= threshold ? 6 : 3),
+                pointHoverRadius:     8,
+                tension:              0.4,
+              },
+              {
+                label:        '99th Percentile Threshold',
+                data:         labels.map(() => threshold),
+                borderColor:  'rgba(239,68,68,0.6)',
+                borderWidth:  1.5,
+                borderDash:   [6, 4],
+                pointRadius:  0,
+                fill:         false,
+              }
+            ]
+          },
+          options: {
+            responsive:          true,
+            maintainAspectRatio: false,
+            interaction:         { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                display: false,
+              },
+              tooltip: {
+                backgroundColor: 'rgba(10,22,40,0.95)',
+                borderColor:     'rgba(0,229,255,0.3)',
+                borderWidth:     1,
+                titleColor:      '#94a3b8',
+                bodyColor:       '#e2e8f0',
+                callbacks: {
+                  label: ctx3 =>
+                    ctx3.datasetIndex === 0
+                      ? ` ${ctx3.parsed.y.toFixed(1)} mm`
+                      : ` Threshold: ${ctx3.parsed.y.toFixed(1)} mm`
+                }
+              }
+            },
+            scales: {
+              x: {
+                ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 10 }, maxTicksLimit: 10 },
+                grid:  { color: 'rgba(255,255,255,0.04)' },
+              },
+              y: {
+                ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 10 },
+                          callback: v => v + ' mm' },
+                grid:  { color: 'rgba(255,255,255,0.04)' },
+                beginAtZero: true,
+              }
+            }
+          }
+        });
+      })
+      .catch(err => {
+        console.error('API /summary error:', err);
+        document.getElementById('card-max').textContent = 'ERR';
+      });
+
+    // ----------------------------------------------------------------
+    // Fetch /api/stations → render station list
+    // ----------------------------------------------------------------
+    fetch(`${API}/api/stations`)
+      .then(r => r.json())
+      .then(stations => {
+        const el = document.getElementById('station-list');
+        el.innerHTML = stations.map(s => `
+          <div class="flex items-center justify-between py-2 border-b border-white/5 last:border-0">
+            <div>
+              <p class="text-sm font-medium text-white">${s.name}</p>
+              <p class="text-xs font-mono text-slate-500">${s.id} &nbsp;·&nbsp; ${s.lat.toFixed(2)}°, ${s.lon.toFixed(2)}°</p>
+            </div>
+            ${s.source === 'IMD'
+              ? '<span class="text-xs px-2 py-0.5 rounded bg-cyan-900/40 text-cyan-300 border border-cyan-500/20 font-mono">IMD</span>'
+              : '<span class="text-xs px-2 py-0.5 rounded bg-violet-900/40 text-violet-300 border border-violet-500/20 font-mono">GHCN</span>'
+            }
+          </div>
+        `).join('');
+      })
+      .catch(() => {
+        document.getElementById('station-list').innerHTML =
+          '<p class="text-red-400 text-xs">Failed to load stations.</p>';
+      });
+
+    // ----------------------------------------------------------------
+    // Fetch /api/events → render events table
+    // ----------------------------------------------------------------
+    fetch(`${API}/api/events`)
+      .then(r => r.json())
+      .then(events => {
+        document.getElementById('event-count-badge').textContent =
+          `${events.length} events detected`;
+
+        const tbody = document.getElementById('events-tbody');
+        if (!events.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-500">No extreme events detected.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = events.map(e => `
+          <tr class="event-row">
+            <td class="py-3 pr-4 font-mono text-xs text-slate-300">${e.date}</td>
+            <td class="py-3 pr-4">
+              <p class="font-medium text-white text-xs">${e.stationName}</p>
+              <p class="text-slate-500 text-xs font-mono">${e.stationId}</p>
+            </td>
+            <td class="py-3 pr-4">${sourceTag(e.source)}</td>
+            <td class="py-3 pr-4 text-right font-mono font-bold ${e.precipitation_mm >= e.threshold_mm ? 'text-red-400' : 'text-slate-300'}">
+              ${e.precipitation_mm.toFixed(1)}
+            </td>
+            <td class="py-3 pr-4 text-right font-mono text-slate-400">${e.threshold_mm.toFixed(1)}</td>
+            <td class="py-3">${severityBadge(e.severity)}</td>
+          </tr>
+        `).join('');
+      })
+      .catch(err => {
+        console.error('API /events error:', err);
+        document.getElementById('events-tbody').innerHTML =
+          '<tr><td colspan="6" class="py-8 text-center text-red-400">Failed to load events. Is the Haskell server running at localhost:8080?</td></tr>';
+      });
+  </script>
+</body>
+</html>
